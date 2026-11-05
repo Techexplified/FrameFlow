@@ -1,104 +1,184 @@
 import React, { useEffect, useState } from 'react';
-import { LayerMetadata, PluginToUIMessage, RenameProposal, UIToPluginMessage } from '../src/shared/types';
+import {
+  CanvasCounts,
+  HistoryOperation,
+  NamingProfile,
+  PluginSettings,
+  PluginToUIMessage,
+  ScanScope,
+  ScreenView,
+  UIToPluginMessage,
+} from '../src/shared/types';
+import { HomeScreen } from './components/home/HomeScreen';
+import { Step1ScopeScreen } from './components/step1-scope/Step1ScopeScreen';
+import { HistoryScreen } from './components/history/HistoryScreen';
+import { SettingsScreen, NAMING_PROFILES } from './components/settings/SettingsScreen';
+
+const DEFAULT_COUNTS: CanvasCounts = {
+  selection: 0,
+  page: 0,
+  file: 0,
+  lockedCount: 0,
+};
+
+const DEFAULT_SETTINGS: PluginSettings = {
+  profileId: 'standard-ui',
+  customMappings: [
+    { from: 'prof_pic', to: 'Image/Profile' },
+    { from: 'hdr_nav', to: 'Navigation/Header' },
+  ],
+  askBeforeSave: true,
+};
 
 export const App: React.FC = () => {
-  const [selection, setSelection] = useState<LayerMetadata[]>([]);
-  const [proposals, setProposals] = useState<RenameProposal[]>([]);
-  const [statusMessage, setStatusMessage] = useState<string>('Ready');
+  const [currentScreen, setCurrentScreen] = useState<ScreenView>('HOME');
+  const [counts, setCounts] = useState<CanvasCounts>(DEFAULT_COUNTS);
+  const [settings, setSettings] = useState<PluginSettings>(DEFAULT_SETTINGS);
+  const [history, setHistory] = useState<HistoryOperation[]>([]);
+  const [selectedScope, setSelectedScope] = useState<ScanScope>('file');
+
+  const [excludedAreaNames, setExcludedAreaNames] = useState<string[]>([]);
+  const [excludedAreaIds, setExcludedAreaIds] = useState<string[]>([]);
+  const [excludedAreaLayerCount, setExcludedAreaLayerCount] = useState<number>(0);
+
+  const activeProfile: NamingProfile =
+    NAMING_PROFILES.find((p) => p.id === settings.profileId) || NAMING_PROFILES[0];
 
   useEffect(() => {
-    // Listen for messages from Figma backend
     const handleMessage = (event: MessageEvent) => {
       const msg: PluginToUIMessage = event.data?.pluginMessage;
       if (!msg) return;
 
       switch (msg.type) {
-        case 'SELECTION_CHANGED':
-          setSelection(msg.selection);
+        case 'INITIAL_DATA':
+          setCounts(msg.counts);
+          if (msg.settings) setSettings(msg.settings);
+          if (Array.isArray(msg.history)) setHistory(msg.history);
           break;
-        case 'PROPOSALS_READY':
-          setProposals(msg.proposals);
-          setStatusMessage(`Generated ${msg.proposals.length} proposal(s).`);
+        case 'CANVAS_INFO':
+          setCounts(msg.counts);
+          break;
+        case 'EXCLUDE_AREA_CHOSEN':
+          setExcludedAreaNames(msg.areaNames);
+          setExcludedAreaIds(msg.areaIds);
+          setExcludedAreaLayerCount(msg.layerCount);
+          break;
+        case 'EXCLUDE_AREA_CLEARED':
+          setExcludedAreaNames([]);
+          setExcludedAreaIds([]);
+          setExcludedAreaLayerCount(0);
           break;
         case 'APPLY_COMPLETE':
-          setStatusMessage(`Successfully renamed ${msg.appliedCount} layer(s).`);
+          setHistory((prev) => [msg.operation, ...prev]);
           break;
-        case 'ERROR':
-          setStatusMessage(`Error: ${msg.message}`);
+        case 'SETTINGS_SAVED':
+          setSettings(msg.settings);
+          break;
+        case 'UNDO_COMPLETE':
+          setHistory((prev) =>
+            prev.map((h) => (h.id === msg.operationId ? { ...h, isUndone: true } : h))
+          );
           break;
       }
     };
 
     window.addEventListener('message', handleMessage);
 
-    // Initial check for selection
-    const initMsg: UIToPluginMessage = { type: 'GET_SELECTION' };
+    // Request full initial state from plugin clientStorage & canvas
+    const initMsg: UIToPluginMessage = { type: 'GET_INITIAL_DATA' };
     parent.postMessage({ pluginMessage: initMsg }, '*');
 
     return () => window.removeEventListener('message', handleMessage);
   }, []);
 
-  const handleScan = () => {
-    const msg: UIToPluginMessage = { type: 'SCAN_AND_PROPOSE' };
+  const handleScan = (
+    scope: ScanScope,
+    excludeLocked: boolean = true,
+    excludeAreaIds: string[] = []
+  ) => {
+    setSelectedScope(scope);
+    const msg: UIToPluginMessage = {
+      type: 'SCAN_AND_PROPOSE',
+      options: { scope, excludeLocked, excludeAreaIds },
+    };
+    parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handlePickExcludeArea = () => {
+    const msg: UIToPluginMessage = { type: 'PICK_EXCLUDE_AREA' };
+    parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handleClearExcludeArea = () => {
+    setExcludedAreaNames([]);
+    setExcludedAreaIds([]);
+    setExcludedAreaLayerCount(0);
+    const msg: UIToPluginMessage = { type: 'CLEAR_EXCLUDE_AREA' };
+    parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handleQuickUndo = (operationId: string) => {
+    const msg: UIToPluginMessage = {
+      type: 'UNDO_OPERATION',
+      operationId,
+    };
+    parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handleSaveSettings = (newSettings: PluginSettings) => {
+    setSettings(newSettings);
+    const msg: UIToPluginMessage = {
+      type: 'SAVE_SETTINGS',
+      settings: newSettings,
+    };
     parent.postMessage({ pluginMessage: msg }, '*');
   };
 
   return (
-    <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ fontSize: '13px', fontWeight: 600 }}>FrameFlow</h2>
-        <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-          {selection.length} layer{selection.length === 1 ? '' : 's'} selected
-        </span>
-      </header>
-
-      <section style={{ padding: '12px', background: 'var(--bg-secondary)', borderRadius: 'var(--radius)' }}>
-        <p style={{ color: 'var(--text-secondary)', marginBottom: '8px' }}>
-          {selection.length === 0
-            ? 'Select layers on the canvas to begin.'
-            : `${selection.length} layer(s) ready for analysis.`}
-        </p>
-        <button
-          onClick={handleScan}
-          disabled={selection.length === 0}
-          style={{
-            backgroundColor: selection.length > 0 ? 'var(--brand-blue)' : 'var(--border-color)',
-            color: '#fff',
-            padding: '6px 12px',
-            borderRadius: 'var(--radius-sm)',
-            fontWeight: 500,
-          }}
-        >
-          Generate Proposals
-        </button>
-      </section>
-
-      {proposals.length > 0 && (
-        <section>
-          <h3 style={{ fontSize: '11px', fontWeight: 600, marginBottom: '6px' }}>Proposals ({proposals.length})</h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {proposals.map((p) => (
-              <div
-                key={p.nodeId}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  padding: '6px 8px',
-                  background: 'var(--bg-secondary)',
-                  borderRadius: 'var(--radius-sm)',
-                }}
-              >
-                <span>{p.originalName} &rarr; <strong>{p.suggestedName}</strong></span>
-                <span style={{ fontSize: '9px', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>{p.source}</span>
-              </div>
-            ))}
-          </div>
-        </section>
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      {currentScreen === 'HOME' && (
+        <HomeScreen
+          counts={counts}
+          activeProfile={activeProfile}
+          recentHistory={history[0]}
+          historyCount={history.length}
+          onNavigate={(screen) => setCurrentScreen(screen)}
+          onScanDirectly={(scope) => handleScan(scope, true)}
+          onQuickUndo={handleQuickUndo}
+        />
       )}
 
-      <footer style={{ marginTop: 'auto', fontSize: '10px', color: 'var(--text-secondary)' }}>
-        {statusMessage}
-      </footer>
+      {currentScreen === 'STEP_1_SCOPE' && (
+        <Step1ScopeScreen
+          counts={counts}
+          activeProfile={activeProfile}
+          initialScope={selectedScope}
+          excludedAreaNames={excludedAreaNames}
+          excludedAreaIds={excludedAreaIds}
+          excludedAreaLayerCount={excludedAreaLayerCount}
+          onBack={() => setCurrentScreen('HOME')}
+          onScan={(scope, excludeLocked, areaIds) => handleScan(scope, excludeLocked, areaIds)}
+          onPickExcludeArea={handlePickExcludeArea}
+          onClearExcludeArea={handleClearExcludeArea}
+          onOpenSettings={() => setCurrentScreen('SETTINGS')}
+        />
+      )}
+
+      {currentScreen === 'HISTORY' && (
+        <HistoryScreen
+          history={history}
+          onBack={() => setCurrentScreen('HOME')}
+          onUndo={handleQuickUndo}
+        />
+      )}
+
+      {currentScreen === 'SETTINGS' && (
+        <SettingsScreen
+          settings={settings}
+          onBack={() => setCurrentScreen('HOME')}
+          onSaveSettings={handleSaveSettings}
+        />
+      )}
     </div>
   );
 };

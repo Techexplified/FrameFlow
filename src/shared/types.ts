@@ -2,6 +2,7 @@
  * Shared data structures and message types for FrameFlow
  */
 
+export type ScanScope = 'selection' | 'page' | 'file';
 export type ProposalSource = 'dictionary' | 'token' | 'ai' | 'manual';
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'applied' | 'error';
 
@@ -20,6 +21,7 @@ export interface LayerMetadata {
   children?: ChildLayerSummary[];
   width?: number;
   height?: number;
+  isLocked?: boolean;
 }
 
 export interface RenameProposal {
@@ -33,18 +35,92 @@ export interface RenameProposal {
   errorMessage?: string;
 }
 
+export interface CanvasCounts {
+  selection: number;
+  page: number;
+  file: number;
+  lockedCount: number;
+  lockedByScope?: {
+    selection: number;
+    page: number;
+    file: number;
+  };
+}
+
+export interface HistoryChange {
+  nodeId: string;
+  oldName: string;
+  newName: string;
+}
+
+export interface HistoryOperation {
+  id: string;
+  timestamp: string;
+  scope: ScanScope;
+  scopeLabel: string;
+  totalScanned: number;
+  renamedCount: number;
+  reviewedCount: number;
+  aiCount: number;
+  skippedCount: number;
+  isUndone?: boolean;
+  changes: HistoryChange[];
+}
+
+export type NamingProfileId = 'standard-ui' | 'dev-friendly' | 'design-system' | 'minimal';
+
+export interface NamingProfile {
+  id: NamingProfileId;
+  name: string;
+  format: string;
+  example: string;
+  isDefault?: boolean;
+}
+
+export interface CustomMapping {
+  from: string;
+  to: string;
+}
+
+export interface PluginSettings {
+  profileId: NamingProfileId;
+  customMappings: CustomMapping[];
+  askBeforeSave: boolean;
+}
+
+// UI Navigation screens
+export type ScreenView =
+  | 'HOME'
+  | 'STEP_1_SCOPE'
+  | 'STEP_2_SCAN_RESULTS'
+  | 'STEP_3_REVIEW_QUEUE'
+  | 'STEP_4_PREVIEW_CHANGES'
+  | 'STEP_5_COMPLETE'
+  | 'HISTORY'
+  | 'SETTINGS';
+
 // Messages sent from UI -> Plugin
 export type UIToPluginMessage =
-  | { type: 'GET_SELECTION' }
-  | { type: 'SCAN_AND_PROPOSE'; options?: { useAI?: boolean; apiKey?: string } }
-  | { type: 'APPLY_PROPOSALS'; proposals: RenameProposal[] }
+  | { type: 'GET_INITIAL_DATA' }
+  | { type: 'SCAN_AND_PROPOSE'; options?: { scope?: ScanScope; excludeLocked?: boolean; useAI?: boolean; excludeAreaIds?: string[] } }
+  | { type: 'APPLY_PROPOSALS'; proposals: RenameProposal[]; scope?: ScanScope }
+  | { type: 'UNDO_OPERATION'; operationId: string }
+  | { type: 'SAVE_SETTINGS'; settings: PluginSettings }
+  | { type: 'CLEAR_HISTORY' }
+  | { type: 'PICK_EXCLUDE_AREA' }
+  | { type: 'CLEAR_EXCLUDE_AREA' }
   | { type: 'HIGHLIGHT_NODE'; nodeId: string }
   | { type: 'CLOSE_PLUGIN' }
   | { type: 'RESIZE_WINDOW'; width: number; height: number };
 
 // Messages sent from Plugin -> UI
 export type PluginToUIMessage =
-  | { type: 'SELECTION_CHANGED'; selection: LayerMetadata[] }
+  | { type: 'INITIAL_DATA'; counts: CanvasCounts; settings: PluginSettings; history: HistoryOperation[] }
+  | { type: 'CANVAS_INFO'; counts: CanvasCounts }
+  | { type: 'EXCLUDE_AREA_CHOSEN'; areaNames: string[]; areaIds: string[]; layerCount: number }
+  | { type: 'EXCLUDE_AREA_CLEARED' }
   | { type: 'PROPOSALS_READY'; proposals: RenameProposal[] }
-  | { type: 'APPLY_COMPLETE'; appliedCount: number; errors?: { nodeId: string; error: string }[] }
+  | { type: 'APPLY_COMPLETE'; operation: HistoryOperation; errors?: { nodeId: string; error: string }[] }
+  | { type: 'SETTINGS_SAVED'; settings: PluginSettings }
+  | { type: 'UNDO_COMPLETE'; operationId: string; undoneCount: number }
   | { type: 'ERROR'; message: string };

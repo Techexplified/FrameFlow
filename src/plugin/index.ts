@@ -1,48 +1,185 @@
-import { scanSelection } from './scanner';
+import { scanLayers, getCanvasCounts, countNodesInAreas } from './scanner';
 import { ProposalManager } from './proposals';
 import { ValidationAndApplyEngine } from './validator';
-import { UIToPluginMessage, PluginToUIMessage } from '../shared/types';
+import {
+  UIToPluginMessage,
+  PluginToUIMessage,
+  HistoryOperation,
+  PluginSettings,
+  HistoryChange,
+} from '../shared/types';
 
-// Show UI with default dimensions (responsive for Figma side panel / modal)
+// Show UI with dimensions matching Figma plugin window
 figma.showUI(__html__, {
   width: 360,
-  height: 520,
-  themeColors: true,
+  height: 560,
+  themeColors: false,
 });
 
 const proposalManager = new ProposalManager();
 const applyEngine = new ValidationAndApplyEngine();
 
+const DEFAULT_SETTINGS: PluginSettings = {
+  profileId: 'standard-ui',
+  customMappings: [
+    { from: 'prof_pic', to: 'Image/Profile' },
+    { from: 'hdr_nav', to: 'Navigation/Header' },
+  ],
+  askBeforeSave: true,
+};
+
+let currentSettings: PluginSettings = { ...DEFAULT_SETTINGS };
+let historyList: HistoryOperation[] = [];
+
 function sendToUI(message: PluginToUIMessage) {
   figma.ui.postMessage(message);
 }
 
-// Notify UI when selection changes on canvas
-figma.on('selectionchange', () => {
-  const selection = scanSelection();
+async function loadPersistedState() {
+  try {
+    const savedSettings = await figma.clientStorage.getAsync('frameflow_settings');
+    if (savedSettings) {
+      currentSettings = savedSettings;
+    }
+
+    const savedHistory = await figma.clientStorage.getAsync('frameflow_history');
+    if (Array.isArray(savedHistory)) {
+      historyList = savedHistory;
+    }
+  } catch (err) {
+    console.error('Error loading clientStorage:', err);
+  }
+}
+
+function sendInitialData() {
+  const counts = getCanvasCounts();
   sendToUI({
-    type: 'SELECTION_CHANGED',
-    selection,
+    type: 'INITIAL_DATA',
+    counts,
+    settings: currentSettings,
+    history: historyList,
   });
+}
+
+let debounceTimer: number | null = null;
+function broadcastCanvasInfo() {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+  }
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    const counts = getCanvasCounts();
+    sendToUI({
+      type: 'CANVAS_INFO',
+      counts,
+    });
+  }, 100) as unknown as number;
+}
+
+// 1. Listen for selection changes on canvas
+figma.on('selectionchange', () => {
+  broadcastCanvasInfo();
 });
 
-// Handle incoming messages from React UI
+// 2. Listen for page switching
+figma.on('currentpagechange', () => {
+  broadcastCanvasInfo();
+});
+
+// Initialize plugin and register documentchange safely after loadAllPagesAsync
+async function initializePlugin() {
+  await loadPersistedState();
+  sendInitialData();
+
+  try {
+    // Required by Figma in dynamic-page mode before registering documentchange
+    if (typeof figma.loadAllPagesAsync === 'function') {
+      await figma.loadAllPagesAsync();
+    }
+
+    figma.on('documentchange', (event) => {
+      const isRelevant = event.documentChanges.some(
+        (change) =>
+          change.type === 'CREATE' ||
+          change.type === 'DELETE' ||
+          (change.type === 'PROPERTY_CHANGE' &&
+            (change.properties.includes('locked') || change.properties.includes('name')))
+      );
+
+      if (isRelevant) {
+        broadcastCanvasInfo();
+      }
+    });
+  } catch (err) {
+    console.warn('Could not register documentchange handler:', err);
+  }
+}
+
+initializePlugin();
+
+// Handle incoming UI messages
 figma.ui.onmessage = async (msg: UIToPluginMessage) => {
   try {
     switch (msg.type) {
-      case 'GET_SELECTION': {
-        const selection = scanSelection();
+      case 'GET_INITIAL_DATA': {
+        sendInitialData();
+        break;
+      }
+
+      case 'SAVE_SETTINGS': {
+        currentSettings = msg.settings;
+        await figma.clientStorage.setAsync('frameflow_settings', currentSettings);
         sendToUI({
-          type: 'SELECTION_CHANGED',
-          selection,
+          type: 'SETTINGS_SAVED',
+          settings: currentSettings,
         });
+        figma.notify('Settings saved');
+        break;
+      }
+
+      case 'CLEAR_HISTORY': {
+        historyList = [];
+        await figma.clientStorage.setAsync('frameflow_history', []);
+        sendInitialData();
+        figma.notify('History cleared');
+        break;
+      }
+
+      case 'PICK_EXCLUDE_AREA': {
+        const selection = figma.currentPage.selection;
+        if (selection.length > 0) {
+          const areaNames = selection.map((n) => n.name);
+          const areaIds = selection.map((n) => n.id);
+          const layerCount = countNodesInAreas(areaIds);
+          figma.notify(`Excluded ${selection.length} area(s): ${areaNames.slice(0, 2).join(', ')} (${layerCount} layers)`);
+          sendToUI({
+            type: 'EXCLUDE_AREA_CHOSEN',
+            areaNames,
+            areaIds,
+            layerCount,
+          });
+        } else {
+          figma.notify('Select one or more frames on the canvas first, then click Choose.');
+        }
+        break;
+      }
+
+      case 'CLEAR_EXCLUDE_AREA': {
+        sendToUI({
+          type: 'EXCLUDE_AREA_CLEARED',
+        });
+        figma.notify('Excluded areas cleared');
         break;
       }
 
       case 'SCAN_AND_PROPOSE': {
-        const layers = scanSelection();
+        const scope = msg.options?.scope || 'selection';
+        const excludeLocked = msg.options?.excludeLocked ?? true;
+        const excludeAreaIds = msg.options?.excludeAreaIds ?? [];
+        const layers = scanLayers(scope, excludeLocked, excludeAreaIds);
+
         if (layers.length === 0) {
-          figma.notify('Please select at least one layer to analyze.');
+          figma.notify('No layers found in the chosen scope.');
           return;
         }
 
@@ -56,18 +193,79 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
 
       case 'APPLY_PROPOSALS': {
         const result = await applyEngine.applyProposals(msg.proposals);
+
+        const changes: HistoryChange[] = [];
+        for (const p of msg.proposals) {
+          if (p.status === 'applied') {
+            changes.push({
+              nodeId: p.nodeId,
+              oldName: p.originalName,
+              newName: p.finalName,
+            });
+          }
+        }
+
+        const now = new Date();
+        const timeStr = `Today, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+
+        const operation: HistoryOperation = {
+          id: `op-${Date.now()}`,
+          timestamp: timeStr,
+          scope: msg.scope || 'selection',
+          scopeLabel: msg.scope === 'file' ? 'Entire file' : msg.scope === 'page' ? 'Current page' : 'Selected layers',
+          totalScanned: msg.proposals.length,
+          renamedCount: result.appliedCount,
+          reviewedCount: msg.proposals.filter((p) => p.isEdited).length,
+          aiCount: msg.proposals.filter((p) => p.source === 'ai' && p.status === 'applied').length,
+          skippedCount: msg.proposals.filter((p) => p.status === 'rejected').length,
+          changes,
+        };
+
+        historyList = [operation, ...historyList].slice(0, 10);
+        await figma.clientStorage.setAsync('frameflow_history', historyList);
+
         sendToUI({
           type: 'APPLY_COMPLETE',
-          appliedCount: result.appliedCount,
+          operation,
           errors: result.errors,
         });
 
         if (result.appliedCount > 0) {
           figma.notify(`FrameFlow: Renamed ${result.appliedCount} layer(s).`);
         }
-        if (result.errors.length > 0) {
-          figma.notify(`Warning: ${result.errors.length} layer(s) could not be renamed.`, { error: true });
+        broadcastCanvasInfo();
+        break;
+      }
+
+      case 'UNDO_OPERATION': {
+        const opIndex = historyList.findIndex((h) => h.id === msg.operationId);
+        if (opIndex === -1) {
+          figma.notify('Operation not found.', { error: true });
+          return;
         }
+
+        const targetOp = historyList[opIndex];
+        let undoneCount = 0;
+
+        for (const change of targetOp.changes) {
+          const node = figma.getNodeById(change.nodeId);
+          if (node && !node.removed && node.name === change.newName) {
+            node.name = change.oldName;
+            undoneCount++;
+          }
+        }
+
+        targetOp.isUndone = true;
+        await figma.clientStorage.setAsync('frameflow_history', historyList);
+
+        figma.notify(`Undone ${undoneCount} layer name(s).`);
+
+        sendToUI({
+          type: 'UNDO_COMPLETE',
+          operationId: msg.operationId,
+          undoneCount,
+        });
+        broadcastCanvasInfo();
         break;
       }
 
