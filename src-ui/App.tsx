@@ -5,12 +5,15 @@ import {
   NamingProfile,
   PluginSettings,
   PluginToUIMessage,
+  RenameProposal,
+  ScanResultsData,
   ScanScope,
   ScreenView,
   UIToPluginMessage,
 } from '../src/shared/types';
 import { HomeScreen } from './components/home/HomeScreen';
 import { Step1ScopeScreen } from './components/step1-scope/Step1ScopeScreen';
+import { Step2ScanResultsScreen } from './components/step2-results/Step2ScanResultsScreen';
 import { HistoryScreen } from './components/history/HistoryScreen';
 import { SettingsScreen, NAMING_PROFILES } from './components/settings/SettingsScreen';
 
@@ -40,6 +43,7 @@ export const App: React.FC = () => {
   const [excludedAreaNames, setExcludedAreaNames] = useState<string[]>([]);
   const [excludedAreaIds, setExcludedAreaIds] = useState<string[]>([]);
   const [excludedAreaLayerCount, setExcludedAreaLayerCount] = useState<number>(0);
+  const [scanResults, setScanResults] = useState<ScanResultsData | null>(null);
 
   const activeProfile: NamingProfile =
     NAMING_PROFILES.find((p) => p.id === settings.profileId) || NAMING_PROFILES[0];
@@ -67,6 +71,10 @@ export const App: React.FC = () => {
           setExcludedAreaNames([]);
           setExcludedAreaIds([]);
           setExcludedAreaLayerCount(0);
+          break;
+        case 'SCAN_RESULTS_READY':
+          setScanResults(msg.results);
+          setCurrentScreen('STEP_2_SCAN_RESULTS');
           break;
         case 'APPLY_COMPLETE':
           setHistory((prev) => [msg.operation, ...prev]);
@@ -102,6 +110,16 @@ export const App: React.FC = () => {
       options: { scope, excludeLocked, excludeAreaIds },
     };
     parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handleRenameAutomatically = (proposals: RenameProposal[]) => {
+    const msg: UIToPluginMessage = {
+      type: 'RENAME_AUTOMATICALLY',
+      proposals,
+      scope: scanResults?.scope || selectedScope,
+    };
+    parent.postMessage({ pluginMessage: msg }, '*');
+    setCurrentScreen('HOME');
   };
 
   const handlePickExcludeArea = () => {
@@ -161,6 +179,15 @@ export const App: React.FC = () => {
           onPickExcludeArea={handlePickExcludeArea}
           onClearExcludeArea={handleClearExcludeArea}
           onOpenSettings={() => setCurrentScreen('SETTINGS')}
+        />
+      )}
+
+      {currentScreen === 'STEP_2_SCAN_RESULTS' && scanResults && (
+        <Step2ScanResultsScreen
+          results={scanResults}
+          onBack={() => setCurrentScreen('STEP_1_SCOPE')}
+          onReviewQueue={() => setCurrentScreen('STEP_3_REVIEW_QUEUE')}
+          onRenameAutomatically={handleRenameAutomatically}
         />
       )}
 

@@ -32,6 +32,7 @@ export interface RenameProposal {
   source: ProposalSource;
   status: ProposalStatus;
   isEdited: boolean;
+  hasExplicitNumber?: boolean;
   errorMessage?: string;
 }
 
@@ -77,6 +78,22 @@ export interface NamingProfile {
   isDefault?: boolean;
 }
 
+export type ReviewReason = 'Unknown' | 'Ambiguous' | 'Generic';
+
+export interface NeedsReviewProposal extends RenameProposal {
+  reason: ReviewReason;
+}
+
+export interface ScanResultsData {
+  scope: ScanScope;
+  scopeLabel: string;
+  totalScanned: number;
+  autoFixable: RenameProposal[];
+  needsReview: NeedsReviewProposal[];
+  alreadyStandardizedCount: number;
+  alreadyStandardizedNames: string[];
+}
+
 export interface CustomMapping {
   from: string;
   to: string;
@@ -103,6 +120,7 @@ export type ScreenView =
 export type UIToPluginMessage =
   | { type: 'GET_INITIAL_DATA' }
   | { type: 'SCAN_AND_PROPOSE'; options?: { scope?: ScanScope; excludeLocked?: boolean; useAI?: boolean; excludeAreaIds?: string[] } }
+  | { type: 'RENAME_AUTOMATICALLY'; proposals: RenameProposal[]; scope?: ScanScope }
   | { type: 'APPLY_PROPOSALS'; proposals: RenameProposal[]; scope?: ScanScope }
   | { type: 'UNDO_OPERATION'; operationId: string }
   | { type: 'SAVE_SETTINGS'; settings: PluginSettings }
@@ -119,6 +137,7 @@ export type PluginToUIMessage =
   | { type: 'CANVAS_INFO'; counts: CanvasCounts }
   | { type: 'EXCLUDE_AREA_CHOSEN'; areaNames: string[]; areaIds: string[]; layerCount: number }
   | { type: 'EXCLUDE_AREA_CLEARED' }
+  | { type: 'SCAN_RESULTS_READY'; results: ScanResultsData }
   | { type: 'PROPOSALS_READY'; proposals: RenameProposal[] }
   | { type: 'APPLY_COMPLETE'; operation: HistoryOperation; errors?: { nodeId: string; error: string }[] }
   | { type: 'SETTINGS_SAVED'; settings: PluginSettings }

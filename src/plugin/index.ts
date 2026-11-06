@@ -1,5 +1,5 @@
 import { scanLayers, getCanvasCounts, countNodesInAreas } from './scanner';
-import { ProposalManager } from './proposals';
+import { NamingEngine } from './naming/engine';
 import { ValidationAndApplyEngine } from './validator';
 import {
   UIToPluginMessage,
@@ -7,6 +7,7 @@ import {
   HistoryOperation,
   PluginSettings,
   HistoryChange,
+  ScanResultsData,
 } from '../shared/types';
 
 // Show UI with dimensions matching Figma plugin window
@@ -16,7 +17,7 @@ figma.showUI(__html__, {
   themeColors: false,
 });
 
-const proposalManager = new ProposalManager();
+const namingEngine = new NamingEngine();
 const applyEngine = new ValidationAndApplyEngine();
 
 const DEFAULT_SETTINGS: PluginSettings = {
@@ -183,14 +184,35 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
           return;
         }
 
-        const proposals = await proposalManager.generateProposals(layers, msg.options);
+        const classification = await namingEngine.classifyLayers(
+          layers,
+          currentSettings.profileId,
+          currentSettings.customMappings,
+          msg.options?.useAI ?? true,
+          scope
+        );
+
+        const scopeLabel =
+          scope === 'file' ? 'Entire file' : scope === 'page' ? 'Current page' : 'Selected layers';
+
+        const results: ScanResultsData = {
+          scope,
+          scopeLabel,
+          totalScanned: classification.totalScanned,
+          autoFixable: classification.autoFixable,
+          needsReview: classification.needsReview,
+          alreadyStandardizedCount: classification.alreadyStandardized.length,
+          alreadyStandardizedNames: classification.alreadyStandardized.map((l) => l.name),
+        };
+
         sendToUI({
-          type: 'PROPOSALS_READY',
-          proposals,
+          type: 'SCAN_RESULTS_READY',
+          results,
         });
         break;
       }
 
+      case 'RENAME_AUTOMATICALLY':
       case 'APPLY_PROPOSALS': {
         const result = await applyEngine.applyProposals(msg.proposals);
 
