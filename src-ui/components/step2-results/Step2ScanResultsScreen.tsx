@@ -10,13 +10,17 @@ interface Step2ScanResultsScreenProps {
   results: ScanResultsData;
   onBack: () => void;
   onReviewQueue: () => void;
-  onRenameAutomatically: (proposals: RenameProposal[]) => void;
+  onPreviewChanges?: () => void;
+  onDone?: () => void;
+  onRenameAutomatically?: (proposals: RenameProposal[]) => void;
 }
 
 export const Step2ScanResultsScreen: React.FC<Step2ScanResultsScreenProps> = ({
   results,
   onBack,
   onReviewQueue,
+  onPreviewChanges,
+  onDone,
   onRenameAutomatically,
 }) => {
   const [expandedSection, setExpandedSection] = useState<'auto' | 'review' | 'standard' | 'all'>('all');
@@ -264,23 +268,34 @@ export const Step2ScanResultsScreen: React.FC<Step2ScanResultsScreenProps> = ({
         </div>
       </div>
 
-      {/* 4. Bottom Action Buttons */}
-      <div style={{ display: 'flex', gap: '8px', padding: '12px 16px', borderTop: '1px solid var(--border-main)', backgroundColor: 'var(--bg-app)' }}>
-        <Button
-          variant="secondary"
-          style={{ flex: 1 }}
-          onClick={onReviewQueue}
-          disabled={reviewCount === 0}
-        >
-          Review changes
-        </Button>
-        <Button
-          style={{ flex: 1.4 }}
-          onClick={() => onRenameAutomatically(autoFixable)}
-          disabled={autoCount === 0}
-        >
-          Rename automatically
-        </Button>
+      {/* 4. Bottom Action Footer (Dynamic based on scan results) */}
+      <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border-main)', backgroundColor: 'var(--bg-app)' }}>
+        {reviewCount > 0 ? (
+          // Case 1: Ambiguous layers exist -> Must check them in Step 3
+          <Button
+            style={{ width: '100%' }}
+            onClick={onReviewQueue}
+          >
+            Check ambiguous layers ({reviewCount}) &rarr;
+          </Button>
+        ) : autoCount > 0 ? (
+          // Case 2: No ambiguous layers -> Skip Step 3 and preview changes in Step 4
+          <Button
+            style={{ width: '100%' }}
+            onClick={onPreviewChanges || onReviewQueue}
+          >
+            Preview changes ({autoCount}) &rarr;
+          </Button>
+        ) : (
+          // Case 3: All layers are already standardized
+          <Button
+            variant="secondary"
+            style={{ width: '100%' }}
+            onClick={onDone || onBack}
+          >
+            All layers standardized (Done)
+          </Button>
+        )}
       </div>
     </div>
   );

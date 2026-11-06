@@ -187,6 +187,8 @@ export const App: React.FC = () => {
           results={scanResults}
           onBack={() => setCurrentScreen('STEP_1_SCOPE')}
           onReviewQueue={() => setCurrentScreen('STEP_3_REVIEW_QUEUE')}
+          onPreviewChanges={() => setCurrentScreen('STEP_4_PREVIEW_CHANGES')}
+          onDone={() => setCurrentScreen('HOME')}
           onRenameAutomatically={handleRenameAutomatically}
         />
       )}
