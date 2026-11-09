@@ -1,4 +1,4 @@
-import { LayerMetadata, RenameProposal, CustomMapping, NamingProfileId, ScanScope } from '../../shared/types';
+import { LayerMetadata, RenameProposal, NeedsReviewProposal, CustomMapping, NamingProfileId, ScanScope } from '../../shared/types';
 import { Tokenizer } from './tokenizer';
 import { StandardizedToken } from './roles';
 import { getProfileStrategy } from './profiles';
@@ -6,7 +6,7 @@ import { AIEngine } from './ai';
 
 export interface ScanClassificationResult {
   autoFixable: RenameProposal[];
-  needsReview: (RenameProposal & { reason: 'Unknown' | 'Ambiguous' | 'Generic' })[];
+  needsReview: NeedsReviewProposal[];
   alreadyStandardized: LayerMetadata[];
   totalScanned: number;
 }
@@ -37,7 +37,7 @@ export class NamingEngine {
     }
 
     const autoFixable: RenameProposal[] = [];
-    const needsReview: (RenameProposal & { reason: 'Unknown' | 'Ambiguous' | 'Generic' })[] = [];
+    const needsReview: NeedsReviewProposal[] = [];
     const alreadyStandardized: LayerMetadata[] = [];
 
     for (const layer of layers) {
@@ -184,6 +184,9 @@ export class NamingEngine {
         isEdited: false,
         reason,
         hasExplicitNumber: Boolean(trailingNumber),
+        layerType: layer.type,
+        parentName: layer.parentName,
+        childrenSummary: layer.children,
       });
     }
 

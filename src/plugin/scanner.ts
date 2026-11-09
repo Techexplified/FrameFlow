@@ -223,6 +223,7 @@ export function extractLayerMetadata(node: SceneNode): LayerMetadata {
       id: child.id,
       name: child.name,
       type: child.type,
+      characters: child.type === 'TEXT' && 'characters' in child ? (child as TextNode).characters : undefined,
     }));
   }
 

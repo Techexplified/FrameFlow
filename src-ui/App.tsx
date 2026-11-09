@@ -3,6 +3,7 @@ import {
   CanvasCounts,
   HistoryOperation,
   NamingProfile,
+  NeedsReviewProposal,
   PluginSettings,
   PluginToUIMessage,
   RenameProposal,
@@ -14,6 +15,8 @@ import {
 import { HomeScreen } from './components/home/HomeScreen';
 import { Step1ScopeScreen } from './components/step1-scope/Step1ScopeScreen';
 import { Step2ScanResultsScreen } from './components/step2-results/Step2ScanResultsScreen';
+import { Step3ReviewQueueScreen } from './components/step3-review/Step3ReviewQueueScreen';
+import { Step4PreviewChangesScreen } from './components/step4-preview/Step4PreviewChangesScreen';
 import { HistoryScreen } from './components/history/HistoryScreen';
 import { SettingsScreen, NAMING_PROFILES } from './components/settings/SettingsScreen';
 
@@ -44,6 +47,7 @@ export const App: React.FC = () => {
   const [excludedAreaIds, setExcludedAreaIds] = useState<string[]>([]);
   const [excludedAreaLayerCount, setExcludedAreaLayerCount] = useState<number>(0);
   const [scanResults, setScanResults] = useState<ScanResultsData | null>(null);
+  const [reviewedItems, setReviewedItems] = useState<NeedsReviewProposal[]>([]);
 
   const activeProfile: NamingProfile =
     NAMING_PROFILES.find((p) => p.id === settings.profileId) || NAMING_PROFILES[0];
@@ -122,6 +126,16 @@ export const App: React.FC = () => {
     setCurrentScreen('HOME');
   };
 
+  const handleApplyChanges = (proposals: RenameProposal[]) => {
+    const msg: UIToPluginMessage = {
+      type: 'APPLY_PROPOSALS',
+      proposals,
+      scope: scanResults?.scope || selectedScope,
+    };
+    parent.postMessage({ pluginMessage: msg }, '*');
+    setCurrentScreen('HOME');
+  };
+
   const handlePickExcludeArea = () => {
     const msg: UIToPluginMessage = { type: 'PICK_EXCLUDE_AREA' };
     parent.postMessage({ pluginMessage: msg }, '*');
@@ -150,6 +164,16 @@ export const App: React.FC = () => {
       settings: newSettings,
     };
     parent.postMessage({ pluginMessage: msg }, '*');
+  };
+
+  const handleUpdateNeedsReview = (updatedItems: NeedsReviewProposal[]) => {
+    setScanResults((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        needsReview: updatedItems,
+      };
+    });
   };
 
   return (
@@ -190,6 +214,39 @@ export const App: React.FC = () => {
           onPreviewChanges={() => setCurrentScreen('STEP_4_PREVIEW_CHANGES')}
           onDone={() => setCurrentScreen('HOME')}
           onRenameAutomatically={handleRenameAutomatically}
+        />
+      )}
+
+      {currentScreen === 'STEP_3_REVIEW_QUEUE' && scanResults && (
+        <Step3ReviewQueueScreen
+          needsReview={scanResults.needsReview}
+          activeProfile={activeProfile}
+          onBack={() => setCurrentScreen('STEP_2_SCAN_RESULTS')}
+          onUpdateItems={handleUpdateNeedsReview}
+          onCompleteReview={(updated) => {
+            handleUpdateNeedsReview(updated);
+            setReviewedItems(updated);
+            setCurrentScreen('STEP_4_PREVIEW_CHANGES');
+          }}
+          onSkipReview={() => {
+            setReviewedItems([]);
+            setCurrentScreen('STEP_4_PREVIEW_CHANGES');
+          }}
+        />
+      )}
+
+      {currentScreen === 'STEP_4_PREVIEW_CHANGES' && scanResults && (
+        <Step4PreviewChangesScreen
+          autoFixable={scanResults.autoFixable}
+          reviewedItems={reviewedItems}
+          onBack={() =>
+            setCurrentScreen(
+              scanResults.needsReview.length > 0
+                ? 'STEP_3_REVIEW_QUEUE'
+                : 'STEP_2_SCAN_RESULTS'
+            )
+          }
+          onApply={handleApplyChanges}
         />
       )}
 

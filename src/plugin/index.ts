@@ -300,6 +300,27 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         break;
       }
 
+      case 'GET_LAYER_THUMBNAIL': {
+        const node = figma.getNodeById(msg.nodeId) as SceneNode | null;
+        if (node && !node.removed && 'exportAsync' in node) {
+          try {
+            const bytes = await node.exportAsync({
+              format: 'PNG',
+              constraint: { type: 'SCALE', value: 0.5 },
+            });
+            const base64 = figma.base64Encode(bytes);
+            sendToUI({
+              type: 'LAYER_THUMBNAIL_READY',
+              nodeId: msg.nodeId,
+              dataUrl: `data:image/png;base64,${base64}`,
+            });
+          } catch (e) {
+            console.warn('Could not export thumbnail for node', msg.nodeId, e);
+          }
+        }
+        break;
+      }
+
       case 'RESIZE_WINDOW': {
         figma.ui.resize(msg.width, msg.height);
         break;

@@ -11,7 +11,8 @@
   "ui": "ui.html",
   "networkAccess": {
     "allowedDomains": [
-      "none"
-    ]
+      "https://openrouter.ai"
+    ],
+    "reasoning": "Calling OpenRouter AI for intelligent layer naming suggestions"
   }
 }

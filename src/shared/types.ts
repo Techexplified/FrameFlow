@@ -10,6 +10,7 @@ export interface ChildLayerSummary {
   id: string;
   name: string;
   type: string;
+  characters?: string;
 }
 
 export interface LayerMetadata {
@@ -80,8 +81,21 @@ export interface NamingProfile {
 
 export type ReviewReason = 'Unknown' | 'Ambiguous' | 'Generic';
 
+export interface AISuggestionOption {
+  name: string;
+  type: 'best' | 'alternative';
+}
+
 export interface NeedsReviewProposal extends RenameProposal {
   reason: ReviewReason;
+  layerType?: string;
+  parentName?: string;
+  contextPath?: string;
+  childrenSummary?: ChildLayerSummary[];
+  aiSuggestions?: AISuggestionOption[];
+  selectedSuggestion?: string;
+  thumbnailDataUrl?: string;
+  isResolved?: boolean;
 }
 
 export interface ScanResultsData {
@@ -128,6 +142,7 @@ export type UIToPluginMessage =
   | { type: 'PICK_EXCLUDE_AREA' }
   | { type: 'CLEAR_EXCLUDE_AREA' }
   | { type: 'HIGHLIGHT_NODE'; nodeId: string }
+  | { type: 'GET_LAYER_THUMBNAIL'; nodeId: string }
   | { type: 'CLOSE_PLUGIN' }
   | { type: 'RESIZE_WINDOW'; width: number; height: number };
 
@@ -138,6 +153,7 @@ export type PluginToUIMessage =
   | { type: 'EXCLUDE_AREA_CHOSEN'; areaNames: string[]; areaIds: string[]; layerCount: number }
   | { type: 'EXCLUDE_AREA_CLEARED' }
   | { type: 'SCAN_RESULTS_READY'; results: ScanResultsData }
+  | { type: 'LAYER_THUMBNAIL_READY'; nodeId: string; dataUrl: string }
   | { type: 'PROPOSALS_READY'; proposals: RenameProposal[] }
   | { type: 'APPLY_COMPLETE'; operation: HistoryOperation; errors?: { nodeId: string; error: string }[] }
   | { type: 'SETTINGS_SAVED'; settings: PluginSettings }

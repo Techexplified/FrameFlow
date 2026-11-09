@@ -59,8 +59,38 @@ const htmlBundlePlugin = {
   },
 };
 
+/**
+ * Loads key-value pairs from .env if present
+ */
+function loadEnv() {
+  const envPath = path.resolve(__dirname, '.env');
+  const envVars = {};
+  if (fs.existsSync(envPath)) {
+    const content = fs.readFileSync(envPath, 'utf8');
+    for (const line of content.split('\n')) {
+      const trimmed = line.trim();
+      if (trimmed && !trimmed.startsWith('#')) {
+        const idx = trimmed.indexOf('=');
+        if (idx > 0) {
+          const key = trimmed.slice(0, idx).trim();
+          const val = trimmed.slice(idx + 1).trim().replace(/^["']|["']$/g, '');
+          envVars[key] = val;
+        }
+      }
+    }
+  }
+  return envVars;
+}
+
 async function build() {
   try {
+    const env = loadEnv();
+    const envDefines = {
+      'process.env.OPENROUTER_API_KEY': JSON.stringify(
+        process.env.OPENROUTER_API_KEY || env.OPENROUTER_API_KEY || ''
+      ),
+    };
+
     // 1. Build Figma Plugin sandbox backend (code.ts -> code.js)
     const pluginContext = await esbuild.context({
       entryPoints: ['src/plugin/index.ts'],
@@ -71,6 +101,7 @@ async function build() {
       sourcemap: isWatch ? 'inline' : false,
       minify: !isWatch,
       logLevel: 'info',
+      define: envDefines,
     });
 
     // 2. Build React UI (src-ui/index.tsx -> ui.html)
@@ -82,6 +113,7 @@ async function build() {
       target: 'es2020',
       sourcemap: isWatch ? 'inline' : false,
       minify: !isWatch,
+      define: envDefines,
       loader: {
         '.svg': 'dataurl',
         '.png': 'dataurl',
