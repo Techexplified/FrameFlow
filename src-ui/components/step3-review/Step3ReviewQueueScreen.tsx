@@ -132,19 +132,25 @@ export const Step3ReviewQueueScreen: React.FC<Step3ReviewQueueScreenProps> = ({
     }
   };
 
-  const handleUseName = (nodeId: string, chosenName: string, rememberForSimilar: boolean) => {
+  const handleUseName = (
+    nodeId: string,
+    chosenName: string,
+    rememberForSimilar: boolean,
+    isManual: boolean = false
+  ) => {
     const targetItem = items.find((i) => i.nodeId === nodeId);
     const targetOriginal = targetItem?.originalName;
 
     const nextItems = items.map((item) => {
-      // If this item was edited
+      // If this item was updated
       if (item.nodeId === nodeId) {
         return {
           ...item,
           suggestedName: chosenName,
           finalName: chosenName,
+          source: isManual ? ('manual' as const) : ('ai' as const),
           isResolved: true,
-          isEdited: true,
+          isEdited: isManual,
           status: 'approved' as const,
         };
       }
@@ -154,8 +160,9 @@ export const Step3ReviewQueueScreen: React.FC<Step3ReviewQueueScreenProps> = ({
           ...item,
           suggestedName: chosenName,
           finalName: chosenName,
+          source: isManual ? ('manual' as const) : ('ai' as const),
           isResolved: true,
-          isEdited: true,
+          isEdited: isManual,
           status: 'approved' as const,
         };
       }

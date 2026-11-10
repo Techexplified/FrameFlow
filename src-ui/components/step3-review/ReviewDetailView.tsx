@@ -14,7 +14,7 @@ interface ReviewDetailViewProps {
   activeProfile: NamingProfile;
   thumbnailUrl?: string;
   onBackToList: () => void;
-  onUseName: (nodeId: string, chosenName: string, rememberForSimilar: boolean) => void;
+  onUseName: (nodeId: string, chosenName: string, rememberForSimilar: boolean, isManual?: boolean) => void;
   onSkipItem: () => void;
   onPrevItem?: () => void;
   onNextItem?: () => void;
@@ -74,11 +74,12 @@ export const ReviewDetailView: React.FC<ReviewDetailViewProps> = ({
   }, [item.nodeId, activeProfile]);
 
   const handleApply = () => {
+    const isManualTab = activeTab === 'manual';
     let finalChosen = manualInput.trim();
-    if (activeTab === 'ai' && suggestions[selectedSuggestionIndex]) {
+    if (!isManualTab && suggestions[selectedSuggestionIndex]) {
       finalChosen = suggestions[selectedSuggestionIndex].name;
     }
-    onUseName(item.nodeId, finalChosen || item.originalName, rememberSimilar);
+    onUseName(item.nodeId, finalChosen || item.originalName, rememberSimilar, isManualTab);
   };
 
   return (

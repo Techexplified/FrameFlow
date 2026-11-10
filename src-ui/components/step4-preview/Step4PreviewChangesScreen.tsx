@@ -32,8 +32,8 @@ export const Step4PreviewChangesScreen: React.FC<Step4PreviewChangesScreenProps>
 
   const filteredProposals = allProposals.filter((p) => {
     if (filter === 'all') return true;
-    if (filter === 'dictionary') return p.source === 'dictionary' || p.source === 'token';
-    if (filter === 'ai') return p.source === 'ai';
+    if (filter === 'dictionary') return (p.source === 'dictionary' || p.source === 'token') && !p.isEdited;
+    if (filter === 'ai') return p.source === 'ai' && !p.isEdited;
     if (filter === 'manual') return p.source === 'manual' || p.isEdited;
     return true;
   });
@@ -189,13 +189,13 @@ export const Step4PreviewChangesScreen: React.FC<Step4PreviewChangesScreenProps>
                   fontWeight: 500,
                   padding: '2px 6px',
                   borderRadius: '4px',
-                  backgroundColor: p.source === 'ai' ? '#EFF6FF' : 'var(--bg-subtle)',
-                  color: p.source === 'ai' ? '#1D4ED8' : 'var(--text-muted)',
-                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: !p.isEdited && p.source === 'ai' ? '#EFF6FF' : 'var(--bg-subtle)',
+                  color: !p.isEdited && p.source === 'ai' ? '#1D4ED8' : 'var(--text-muted)',
+                  border: '1px solid var(--border-main)',
                   flexShrink: 0,
                 }}
               >
-                {p.isEdited ? 'Manual' : p.source === 'ai' ? 'AI' : 'Dictionary'}
+                {p.isEdited || p.source === 'manual' ? 'Manual' : p.source === 'ai' ? 'AI' : 'Dictionary'}
               </span>
             </div>
           );

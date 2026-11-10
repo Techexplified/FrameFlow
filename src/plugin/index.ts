@@ -8,6 +8,7 @@ import {
   PluginSettings,
   HistoryChange,
   ScanResultsData,
+  UndoLayerStatus,
 } from '../shared/types';
 
 // Show UI with dimensions matching Figma plugin window
@@ -141,8 +142,19 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
       case 'CLEAR_HISTORY': {
         historyList = [];
         await figma.clientStorage.setAsync('frameflow_history', []);
-        sendInitialData();
+        sendToUI({ type: 'HISTORY_CLEARED' });
         figma.notify('History cleared');
+        break;
+      }
+
+      case 'DELETE_HISTORY_OPERATION': {
+        historyList = historyList.filter((h) => h.id !== msg.operationId);
+        await figma.clientStorage.setAsync('frameflow_history', historyList);
+        sendToUI({
+          type: 'HISTORY_OPERATION_DELETED',
+          operationId: msg.operationId,
+        });
+        figma.notify('History entry deleted');
         break;
       }
 
@@ -223,9 +235,22 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
               nodeId: p.nodeId,
               oldName: p.originalName,
               newName: p.finalName,
+              source: p.source,
+              isEdited: p.isEdited,
             });
           }
         }
+
+        const appliedProposals = msg.proposals.filter((p) => p.status === 'applied');
+        const reviewedCount = appliedProposals.filter((p) => p.isEdited || p.source === 'manual').length;
+        const aiCount = appliedProposals.filter((p) => !p.isEdited && p.source === 'ai').length;
+        const autoFixedCount = appliedProposals.filter(
+          (p) => !p.isEdited && (p.source === 'dictionary' || p.source === 'token')
+        ).length;
+
+        const totalScanned = msg.scanStats?.totalScanned ?? msg.proposals.length;
+        const alreadyStandardizedCount = msg.scanStats?.alreadyStandardizedCount ?? 0;
+        const remainingIssuesCount = Math.max(0, totalScanned - alreadyStandardizedCount - result.appliedCount);
 
         const now = new Date();
         const timeStr = `Today, ${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
@@ -235,15 +260,18 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
           timestamp: timeStr,
           scope: msg.scope || 'selection',
           scopeLabel: msg.scope === 'file' ? 'Entire file' : msg.scope === 'page' ? 'Current page' : 'Selected layers',
-          totalScanned: msg.proposals.length,
+          totalScanned,
           renamedCount: result.appliedCount,
-          reviewedCount: msg.proposals.filter((p) => p.isEdited).length,
-          aiCount: msg.proposals.filter((p) => p.source === 'ai' && p.status === 'applied').length,
-          skippedCount: msg.proposals.filter((p) => p.status === 'rejected').length,
+          reviewedCount,
+          aiCount,
+          autoFixedCount,
+          alreadyStandardizedCount,
+          skippedCount: remainingIssuesCount,
+          remainingIssuesCount,
           changes,
         };
 
-        historyList = [operation, ...historyList].slice(0, 10);
+        historyList = [operation, ...historyList].slice(0, 20);
         await figma.clientStorage.setAsync('frameflow_history', historyList);
 
         sendToUI({
@@ -259,6 +287,58 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         break;
       }
 
+      case 'CHECK_UNDO_CONFLICTS': {
+        const targetOp = historyList.find((h) => h.id === msg.operationId);
+        if (!targetOp) {
+          sendToUI({
+            type: 'UNDO_CONFLICTS_READY',
+            result: {
+              operationId: msg.operationId,
+              readyCount: 0,
+              changedCount: 0,
+              deletedCount: 0,
+              layerStatuses: [],
+            },
+          });
+          return;
+        }
+
+        let readyCount = 0;
+        let changedCount = 0;
+        let deletedCount = 0;
+        const layerStatuses: UndoLayerStatus[] = [];
+
+        for (const change of targetOp.changes) {
+          const node = figma.getNodeById(change.nodeId);
+          if (!node || node.removed) {
+            deletedCount++;
+            layerStatuses.push({ nodeId: change.nodeId, status: 'deleted' });
+          } else if (node.name !== change.newName) {
+            changedCount++;
+            layerStatuses.push({
+              nodeId: change.nodeId,
+              status: 'changed',
+              currentName: node.name,
+            });
+          } else {
+            readyCount++;
+            layerStatuses.push({ nodeId: change.nodeId, status: 'ready' });
+          }
+        }
+
+        sendToUI({
+          type: 'UNDO_CONFLICTS_READY',
+          result: {
+            operationId: msg.operationId,
+            readyCount,
+            changedCount,
+            deletedCount,
+            layerStatuses,
+          },
+        });
+        break;
+      }
+
       case 'UNDO_OPERATION': {
         const opIndex = historyList.findIndex((h) => h.id === msg.operationId);
         if (opIndex === -1) {
@@ -267,25 +347,35 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         }
 
         const targetOp = historyList[opIndex];
+        if (targetOp.isUndone) {
+          figma.notify('This operation was already undone.');
+          return;
+        }
+
         let undoneCount = 0;
+        let skippedCount = 0;
 
         for (const change of targetOp.changes) {
           const node = figma.getNodeById(change.nodeId);
           if (node && !node.removed && node.name === change.newName) {
             node.name = change.oldName;
             undoneCount++;
+          } else {
+            skippedCount++;
           }
         }
 
         targetOp.isUndone = true;
         await figma.clientStorage.setAsync('frameflow_history', historyList);
 
-        figma.notify(`Undone ${undoneCount} layer name(s).`);
+        const skipText = skippedCount > 0 ? ` (${skippedCount} changed/deleted skipped)` : '';
+        figma.notify(`Undone ${undoneCount} layer name(s)${skipText}.`);
 
         sendToUI({
           type: 'UNDO_COMPLETE',
           operationId: msg.operationId,
           undoneCount,
+          skippedCount,
         });
         broadcastCanvasInfo();
         break;
@@ -293,7 +383,14 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
 
       case 'HIGHLIGHT_NODE': {
         const node = figma.getNodeById(msg.nodeId) as SceneNode | null;
-        if (node) {
+        if (node && !node.removed) {
+          let curr: BaseNode | null = node;
+          while (curr && curr.type !== 'PAGE') {
+            curr = curr.parent;
+          }
+          if (curr && curr.type === 'PAGE' && curr.id !== figma.currentPage.id) {
+            figma.currentPage = curr;
+          }
           figma.currentPage.selection = [node];
           figma.viewport.scrollAndZoomIntoView([node]);
         }

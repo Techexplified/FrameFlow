@@ -53,6 +53,28 @@ export interface HistoryChange {
   nodeId: string;
   oldName: string;
   newName: string;
+  source?: ProposalSource;
+  isEdited?: boolean;
+}
+
+export interface ScanStatsSnapshot {
+  totalScanned: number;
+  alreadyStandardizedCount: number;
+  needsReviewTotal: number;
+}
+
+export interface UndoLayerStatus {
+  nodeId: string;
+  status: 'ready' | 'changed' | 'deleted';
+  currentName?: string;
+}
+
+export interface UndoConflictCheckResult {
+  operationId: string;
+  readyCount: number;
+  changedCount: number;
+  deletedCount: number;
+  layerStatuses: UndoLayerStatus[];
 }
 
 export interface HistoryOperation {
@@ -64,7 +86,10 @@ export interface HistoryOperation {
   renamedCount: number;
   reviewedCount: number;
   aiCount: number;
+  autoFixedCount?: number;
+  alreadyStandardizedCount?: number;
   skippedCount: number;
+  remainingIssuesCount?: number;
   isUndone?: boolean;
   changes: HistoryChange[];
 }
@@ -134,9 +159,11 @@ export type ScreenView =
 export type UIToPluginMessage =
   | { type: 'GET_INITIAL_DATA' }
   | { type: 'SCAN_AND_PROPOSE'; options?: { scope?: ScanScope; excludeLocked?: boolean; useAI?: boolean; excludeAreaIds?: string[] } }
-  | { type: 'RENAME_AUTOMATICALLY'; proposals: RenameProposal[]; scope?: ScanScope }
-  | { type: 'APPLY_PROPOSALS'; proposals: RenameProposal[]; scope?: ScanScope }
+  | { type: 'RENAME_AUTOMATICALLY'; proposals: RenameProposal[]; scope?: ScanScope; scanStats?: ScanStatsSnapshot }
+  | { type: 'APPLY_PROPOSALS'; proposals: RenameProposal[]; scope?: ScanScope; scanStats?: ScanStatsSnapshot }
+  | { type: 'CHECK_UNDO_CONFLICTS'; operationId: string }
   | { type: 'UNDO_OPERATION'; operationId: string }
+  | { type: 'DELETE_HISTORY_OPERATION'; operationId: string }
   | { type: 'SAVE_SETTINGS'; settings: PluginSettings }
   | { type: 'CLEAR_HISTORY' }
   | { type: 'PICK_EXCLUDE_AREA' }
@@ -157,5 +184,8 @@ export type PluginToUIMessage =
   | { type: 'PROPOSALS_READY'; proposals: RenameProposal[] }
   | { type: 'APPLY_COMPLETE'; operation: HistoryOperation; errors?: { nodeId: string; error: string }[] }
   | { type: 'SETTINGS_SAVED'; settings: PluginSettings }
-  | { type: 'UNDO_COMPLETE'; operationId: string; undoneCount: number }
+  | { type: 'UNDO_CONFLICTS_READY'; result: UndoConflictCheckResult }
+  | { type: 'UNDO_COMPLETE'; operationId: string; undoneCount: number; skippedCount: number }
+  | { type: 'HISTORY_OPERATION_DELETED'; operationId: string }
+  | { type: 'HISTORY_CLEARED' }
   | { type: 'ERROR'; message: string };

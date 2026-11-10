@@ -234,6 +234,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
           {recentHistory ? (
             <div
+              onClick={() => onQuickUndo(recentHistory.id)}
               style={{
                 padding: '12px 14px',
                 borderRadius: 'var(--radius-card)',
@@ -242,6 +243,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
+                cursor: 'pointer',
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -252,7 +254,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Badge variant="green">Undone</Badge>
                 ) : (
                   <button
-                    onClick={() => onQuickUndo(recentHistory.id)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickUndo(recentHistory.id);
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -289,10 +294,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   }}
                 >
                   {recentHistory.changes.slice(0, 2).map((c, i) => (
-                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span>{c.oldName}</span>
-                      <span>&rarr;</span>
-                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{c.newName}</span>
+                    <div key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minWidth: 0 }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '42%' }}>{c.oldName}</span>
+                      <span style={{ flexShrink: 0 }}>&rarr;</span>
+                      <span style={{ fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '48%' }}>{c.newName}</span>
                     </div>
                   ))}
                 </div>
