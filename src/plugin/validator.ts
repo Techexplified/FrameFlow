@@ -25,7 +25,7 @@ export class ValidationAndApplyEngine {
       }
 
       // 2. Validate node exists in Figma document
-      const node = figma.getNodeById(proposal.nodeId);
+      const node = await figma.getNodeByIdAsync(proposal.nodeId);
       if (!node) {
         errors.push({ nodeId: proposal.nodeId, error: 'Layer no longer exists in canvas.' });
         continue;

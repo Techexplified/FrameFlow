@@ -3,11 +3,11 @@ import { LayerMetadata, ChildLayerSummary, CanvasCounts, ScanScope } from '../sh
 /**
  * Scans layers based on the requested scope, with options to exclude locked and chosen canvas areas
  */
-export function scanLayers(
+export async function scanLayers(
   scope: ScanScope = 'selection',
   excludeLocked: boolean = true,
   excludeAreaIds: string[] = []
-): LayerMetadata[] {
+): Promise<LayerMetadata[]> {
   const excludedSet = new Set(excludeAreaIds);
   const nodesToScan: SceneNode[] = [];
   const visitedNodeIds = new Set<string>();
@@ -72,6 +72,9 @@ export function scanLayers(
     case 'file': {
       for (const page of figma.root.children) {
         try {
+          if (typeof page.loadAsync === 'function') {
+            await page.loadAsync();
+          }
           const pageNodes = page.findAll(() => true);
           for (const node of pageNodes) {
             addNode(node);
@@ -94,7 +97,7 @@ export function scanLayers(
 /**
  * Computes layer counts and locked layer counts dynamically from the Figma document
  */
-export function getCanvasCounts(): CanvasCounts {
+export async function getCanvasCounts(): Promise<CanvasCounts> {
   try {
     const selection = figma.currentPage ? figma.currentPage.selection : [];
 
@@ -141,6 +144,9 @@ export function getCanvasCounts(): CanvasCounts {
           lockedInFile += lockedOnPage;
         } else {
           try {
+            if (typeof page.loadAsync === 'function') {
+              await page.loadAsync();
+            }
             const pNodes = page.findAll(() => true);
             totalFileNodes += pNodes.length;
             lockedInFile += pNodes.filter((n) => 'locked' in n && n.locked).length;
@@ -187,10 +193,10 @@ export function getCanvasCounts(): CanvasCounts {
   }
 }
 
-export function countNodesInAreas(areaIds: string[]): number {
+export async function countNodesInAreas(areaIds: string[]): Promise<number> {
   let count = 0;
   for (const id of areaIds) {
-    const node = figma.getNodeById(id);
+    const node = await figma.getNodeByIdAsync(id);
     if (node && !node.removed) {
       count++;
       if ('findAll' in node) {

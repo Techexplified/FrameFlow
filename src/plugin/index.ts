@@ -53,8 +53,8 @@ async function loadPersistedState() {
   }
 }
 
-function sendInitialData() {
-  const counts = getCanvasCounts();
+async function sendInitialData() {
+  const counts = await getCanvasCounts();
   sendToUI({
     type: 'INITIAL_DATA',
     counts,
@@ -68,9 +68,9 @@ function broadcastCanvasInfo() {
   if (debounceTimer !== null) {
     clearTimeout(debounceTimer);
   }
-  debounceTimer = setTimeout(() => {
+  debounceTimer = setTimeout(async () => {
     debounceTimer = null;
-    const counts = getCanvasCounts();
+    const counts = await getCanvasCounts();
     sendToUI({
       type: 'CANVAS_INFO',
       counts,
@@ -91,13 +91,14 @@ figma.on('currentpagechange', () => {
 // Initialize plugin and register documentchange safely after loadAllPagesAsync
 async function initializePlugin() {
   await loadPersistedState();
-  sendInitialData();
 
   try {
-    // Required by Figma in dynamic-page mode before registering documentchange
+    // Required by Figma in dynamic-page mode before loading multi-page counts or registering documentchange
     if (typeof figma.loadAllPagesAsync === 'function') {
       await figma.loadAllPagesAsync();
     }
+
+    await sendInitialData();
 
     figma.on('documentchange', (event) => {
       const isRelevant = event.documentChanges.some(
@@ -114,6 +115,7 @@ async function initializePlugin() {
     });
   } catch (err) {
     console.warn('Could not register documentchange handler:', err);
+    await sendInitialData();
   }
 }
 
@@ -124,7 +126,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
   try {
     switch (msg.type) {
       case 'GET_INITIAL_DATA': {
-        sendInitialData();
+        await sendInitialData();
         break;
       }
 
@@ -163,7 +165,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         if (selection.length > 0) {
           const areaNames = selection.map((n) => n.name);
           const areaIds = selection.map((n) => n.id);
-          const layerCount = countNodesInAreas(areaIds);
+          const layerCount = await countNodesInAreas(areaIds);
           figma.notify(`Excluded ${selection.length} area(s): ${areaNames.slice(0, 2).join(', ')} (${layerCount} layers)`);
           sendToUI({
             type: 'EXCLUDE_AREA_CHOSEN',
@@ -189,7 +191,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         const scope = msg.options?.scope || 'selection';
         const excludeLocked = msg.options?.excludeLocked ?? true;
         const excludeAreaIds = msg.options?.excludeAreaIds ?? [];
-        const layers = scanLayers(scope, excludeLocked, excludeAreaIds);
+        const layers = await scanLayers(scope, excludeLocked, excludeAreaIds);
 
         if (layers.length === 0) {
           figma.notify('No layers found in the chosen scope.');
@@ -309,7 +311,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         const layerStatuses: UndoLayerStatus[] = [];
 
         for (const change of targetOp.changes) {
-          const node = figma.getNodeById(change.nodeId);
+          const node = await figma.getNodeByIdAsync(change.nodeId);
           if (!node || node.removed) {
             deletedCount++;
             layerStatuses.push({ nodeId: change.nodeId, status: 'deleted' });
@@ -356,7 +358,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
         let skippedCount = 0;
 
         for (const change of targetOp.changes) {
-          const node = figma.getNodeById(change.nodeId);
+          const node = await figma.getNodeByIdAsync(change.nodeId);
           if (node && !node.removed && node.name === change.newName) {
             node.name = change.oldName;
             undoneCount++;
@@ -382,14 +384,14 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
       }
 
       case 'HIGHLIGHT_NODE': {
-        const node = figma.getNodeById(msg.nodeId) as SceneNode | null;
+        const node = (await figma.getNodeByIdAsync(msg.nodeId)) as SceneNode | null;
         if (node && !node.removed) {
           let curr: BaseNode | null = node;
           while (curr && curr.type !== 'PAGE') {
             curr = curr.parent;
           }
           if (curr && curr.type === 'PAGE' && curr.id !== figma.currentPage.id) {
-            figma.currentPage = curr;
+            await figma.setCurrentPageAsync(curr);
           }
           figma.currentPage.selection = [node];
           figma.viewport.scrollAndZoomIntoView([node]);
@@ -398,7 +400,7 @@ figma.ui.onmessage = async (msg: UIToPluginMessage) => {
       }
 
       case 'GET_LAYER_THUMBNAIL': {
-        const node = figma.getNodeById(msg.nodeId) as SceneNode | null;
+        const node = (await figma.getNodeByIdAsync(msg.nodeId)) as SceneNode | null;
         if (node && !node.removed && 'exportAsync' in node) {
           try {
             const bytes = await node.exportAsync({
