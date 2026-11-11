@@ -2,6 +2,7 @@ import { AI_CONFIG } from '../../src/config/aiConfig';
 import { AISuggestionOption, NeedsReviewProposal, NamingProfile } from '../../src/shared/types';
 
 interface OpenRouterResponse {
+  model?: string;
   choices?: {
     message?: {
       content?: string;
@@ -12,10 +13,41 @@ interface OpenRouterResponse {
   };
 }
 
+interface SingleSuggestionJson {
+  bestMatch?: string;
+  alternative1?: string;
+  alternative2?: string;
+}
+
+interface BatchSuggestionEntry extends SingleSuggestionJson {
+  id?: string;
+}
+
+interface BatchSuggestionsJson {
+  suggestions?: BatchSuggestionEntry[];
+}
+
 /**
  * Intelligent AI Layer Naming Service powered by OpenRouter API
  */
 export class OpenRouterService {
+  private static extractJson<T>(content: string): T {
+    const cleaned = content
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/```\s*$/, '')
+      .trim();
+
+    try {
+      return JSON.parse(cleaned) as T;
+    } catch {
+      const match = cleaned.match(/\{[\s\S]*\}/);
+      if (match) {
+        return JSON.parse(match[0]) as T;
+      }
+      throw new Error('Could not extract valid JSON from AI response');
+    }
+  }
+
   /**
    * Batch generates suggestions for multiple proposals in a single OpenRouter request.
    */
@@ -79,7 +111,7 @@ No markdown, no backticks, no explanations.`,
           },
         ],
         temperature: 0.2,
-        max_tokens: 500,
+        max_tokens: 1200,
       };
 
       const response = await fetch(AI_CONFIG.endpoint, {
@@ -93,11 +125,16 @@ No markdown, no backticks, no explanations.`,
         body: JSON.stringify(payload),
       });
 
-      if (response.ok) {
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        console.warn(`[OpenRouter] Batch HTTP ${response.status}: ${errBody}. Falling back to heuristics.`);
+      } else {
         const data = (await response.json()) as OpenRouterResponse;
+        if (data.model) {
+          console.info(`[OpenRouter] Batch served by: ${data.model}`);
+        }
         const content = data.choices?.[0]?.message?.content?.trim() || '';
-        const cleaned = content.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-        const parsed = JSON.parse(cleaned);
+        const parsed = this.extractJson<BatchSuggestionsJson>(content);
 
         if (Array.isArray(parsed.suggestions)) {
           for (const s of parsed.suggestions) {
@@ -190,16 +227,17 @@ Rules:
       });
 
       if (!response.ok) {
-        console.warn(`[OpenRouter] HTTP error ${response.status}. Falling back to heuristics.`);
+        const errBody = await response.text().catch(() => '');
+        console.warn(`[OpenRouter] HTTP ${response.status}: ${errBody}. Falling back to heuristics.`);
         return this.generateHeuristicSuggestions(proposal, profile);
       }
 
       const data = (await response.json()) as OpenRouterResponse;
+      if (data.model) {
+        console.info(`[OpenRouter] Single served by: ${data.model}`);
+      }
       const content = data.choices?.[0]?.message?.content?.trim() || '';
-
-      // Clean any potential markdown wrapping (e.g. ```json ... ```)
-      const cleaned = content.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-      const parsed = JSON.parse(cleaned);
+      const parsed = this.extractJson<SingleSuggestionJson>(content);
 
       if (parsed.bestMatch && parsed.alternative1) {
         return [
